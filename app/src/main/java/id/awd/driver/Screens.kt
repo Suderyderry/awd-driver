@@ -399,11 +399,11 @@ fun LoginScreen(s: UiState, vm: AppVm) {
             Text(if (daftar) "Daftar sebagai driver" else "Masuk sebagai driver", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(hp, { hp = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, label = { Text("Nomor HP") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sandi, { sandi = it }, label = { Text(if (daftar) "Kata sandi (min. 6 karakter)" else "Kata sandi") }, singleLine = true,
+            OutlinedTextField(sandi, { sandi = it }, label = { Text(if (daftar) "Kata sandi (min. 8 karakter)" else "Kata sandi") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Button(
                 onClick = { if (daftar) vm.daftar(hp, sandi) else vm.masuk(hp, sandi) },
-                enabled = !s.busy && hp.count { it.isDigit() } >= 9 && sandi.length >= 6,
+                enabled = !s.busy && hp.count { it.isDigit() } >= 9 && sandi.length >= 8,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (s.busy) "Memproses..." else if (daftar) "Daftar" else "Masuk") }
             if (bolehDaftar) TextButton(onClick = { daftarMode = !daftarMode }) { Text(if (daftar) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar") }
