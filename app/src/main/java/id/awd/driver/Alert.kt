@@ -42,15 +42,20 @@ object Lokasi {
 
 /** Dering + notifikasi saat ada order baru. Dipakai aplikasi (terlihat) dan OrderService (latar belakang). */
 object Alert {
-    const val CH_ORDER = "order_masuk"
+    const val CH_ORDER = "order_masuk_v2" // v2: channel baru agar nada dering kustom berlaku di HP yang sudah terpasang
     const val CH_LAYANAN = "layanan_online"
     private const val NID_ORDER = 2001
     private val dikenal = HashSet<Long>()
 
+    /** Nada dering order: res/raw/ringtone.mp3 */
+    fun nadaOrder(ctx: Context): android.net.Uri =
+        android.net.Uri.parse("android.resource://${ctx.packageName}/${R.raw.ringtone}")
+
     fun buatChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        val nada = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val nada = nadaOrder(ctx)
+        nm.deleteNotificationChannel("order_masuk") // channel lama (nada bawaan)
         val attr = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -88,7 +93,7 @@ object Alert {
         val nm = NotificationManagerCompat.from(ctx)
         if (!nm.areNotificationsEnabled() || !Izin.notif(ctx)) {
             // Cadangan bila notifikasi dimatikan: putar nada dering sekali.
-            runCatching { RingtoneManager.getRingtone(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.play() }
+            runCatching { RingtoneManager.getRingtone(ctx, nadaOrder(ctx))?.play() }
             return
         }
         val judul = if (total > 1) "$total order menunggu!" else "Order masuk!"
@@ -97,6 +102,7 @@ object Alert {
             .setContentTitle(judul)
             .setContentText("${p.merchantNama ?: "Toko"} → ${p.alamatAntar ?: "-"}")
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSound(nadaOrder(ctx)) // Android 7 ke bawah; Android 8+ memakai nada channel
             .setAutoCancel(true)
             .setTimeoutAfter(30_000)
             .setContentIntent(bukaApp(ctx))

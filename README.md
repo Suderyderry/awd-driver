@@ -74,6 +74,11 @@ Masuk dan daftar memakai **nomor HP + kata sandi** (minimal 6 karakter). Akun Su
 (`08xxxxxxxxxx@driver.awd.app`), jadi tidak perlu email asli. Nomor HP otomatis terisi di form biodata.
 Ikon aplikasi (merah) ada di `app/src/main/res/mipmap-*` (adaptive dan legacy); untuk mengganti, ganti file-file `ic_launcher*.png`.
 
+## Nada dering order masuk
+Nada dering: `app/src/main/res/raw/ringtone.mp3` (30 detik). Dipakai notifikasi order (channel `order_masuk_v2`) dan dering cadangan.
+Saat status Online, layanan latar tetap berjalan sehingga nada berbunyi walau aplikasi ditutup dari daftar aplikasi terbaru.
+Mengganti nada: ganti file `ringtone.mp3` dengan nama yang sama (huruf kecil), commit, lalu build ulang.
+
 ## Langkah pasang
 1. Supabase > SQL Editor: jalankan `supabase/1_bersihkan_database.sql` (hanya jika mengulang) lalu `supabase/2_pasang_database.sql`.
 2. Authentication > Providers > Email: Allow new users to sign up = ON, Confirm email = OFF (atau driver konfirmasi lewat email).
