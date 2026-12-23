@@ -86,6 +86,25 @@ Mengganti nada: ganti file `ringtone.mp3` dengan nama yang sama (huruf kecil), c
 4. Daftar akun driver di aplikasi (nomor HP dan kata sandi), isi biodata. Di panel: Data Driver > ubah status menjadi Aktif.
 5. Di aplikasi aktifkan Online. Pesanan yang sudah diterima toko muncul sebagai tawaran.
 
+## Chat ke toko dan pelanggan (v1.1)
+Setelah driver menerima order (status Diproses atau Diantar), kartu order di Beranda, Aktivitas, dan layar peta menampilkan dua tombol:
+**Chat Toko** dan **Chat Pelanggan**. Setiap pesanan punya percakapan sendiri per lawan bicara (tabel `chat_order`, kanal `toko` atau `pelanggan`).
+Pesan baru dari toko/pelanggan muncul sebagai angka di tombol (diperbarui tiap 5 detik). Chat hanya aktif selama pesanan berjalan; riwayat tetap bisa dibaca admin.
+Aplikasi Toko dan Aplikasi Pelanggan perlu menampilkan chat yang sama (baca `chat_order`, kirim lewat fungsi `kirim_chat_order`, lihat komentar di akhir `supabase/3_chat_order_dan_bukti.sql`).
+
+## Foto bukti pengiriman wajib (v1.1)
+Tombol **Selesai diantar** diganti **Foto bukti & selesaikan**. Driver harus mengambil foto langsung dengan kamera (tanpa galeri;
+berkas lama dihapus sebelum kamera dibuka). Foto dikecilkan lalu diunggah ke bucket privat `bukti-antar` (folder = id akun driver),
+kemudian fungsi database `selesaikan_pesanan` memeriksa bahwa foto benar-benar ada sebelum status menjadi Selesai.
+`ubah_status_pesanan` tidak lagi bisa mengubah status ke Selesai, jadi aplikasi versi lama tidak bisa melewati aturan ini.
+Path foto tersimpan di `pesanan.data.bukti` dan ditampilkan di kartu order yang sudah selesai. Izin CAMERA tidak diperlukan karena memakai aplikasi kamera bawaan HP.
+
+### Memasang pembaruan
+1. Supabase > SQL Editor: jalankan `supabase/3_chat_order_dan_bukti.sql` (setelah `2_pasang_database.sql`).
+2. Unggah proyek ke GitHub, Actions > Build APK, unduh artifact `awd-driver-debug`.
+3. APK debug ditandatangani kunci acak per build GitHub, jadi HP yang sudah memasang versi lama harus **menghapus aplikasi lama dulu**
+   (atau pakai keystore tetap lewat GitHub Secrets agar bisa diperbarui langsung).
+
 ## Keamanan
 - Hanya kunci publishable di aplikasi. Jangan pernah memakai service_role / secret key.
 - View driver hanya menampilkan data akun yang sedang login; perubahan status/online/lokasi lewat fungsi database yang memeriksa pemilik dan alur status.

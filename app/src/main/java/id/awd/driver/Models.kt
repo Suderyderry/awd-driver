@@ -43,6 +43,8 @@ data class Pesanan(
     @SerialName("ambil_lng") val ambilLng: Double? = null,
     @SerialName("antar_lat") val antarLat: Double? = null,
     @SerialName("antar_lng") val antarLng: Double? = null,
+    /** Path foto bukti pengiriman di bucket privat `bukti-antar` (terisi setelah pesanan selesai). */
+    val bukti: String? = null,
 )
 
 @Serializable
@@ -59,6 +61,22 @@ data class ChatBaru(
     @SerialName("driver_id") val driverId: String,
     val pengirim: String,
     val isi: String,
+)
+
+/** Chat per pesanan: kanal "toko" (driver-toko) atau "pelanggan" (driver-pelanggan). */
+@Serializable
+data class ChatOrder(
+    val id: Long,
+    @SerialName("pesanan_id") val pesananId: String,
+    val kanal: String,
+    val dari: String,
+    val isi: String,
+)
+
+@Serializable
+data class ChatBelum(
+    @SerialName("pesanan_id") val pesananId: String,
+    val kanal: String,
 )
 
 @Serializable

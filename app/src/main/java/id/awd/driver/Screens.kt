@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,10 +77,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -278,16 +282,186 @@ fun Lonceng(jumlah: Int, onClick: () -> Unit) {
     }
 }
 
+private fun labelChat(nama: String, belum: Int) = "💬 Chat $nama" + if (belum > 0) " ($belum)" else ""
+
+/**
+ * Tombol aksi order. Setelah order diterima: tombol Chat Toko dan Chat Pelanggan.
+ * Saat menyelesaikan order, driver WAJIB mengambil foto bukti dengan kamera (dicek lagi di database).
+ */
 @Composable
 fun AksiOrder(p: Pesanan, busy: Boolean, vm: AppVm, modifier: Modifier = Modifier) {
     val me = Sb.uid
-    when {
-        p.status == "Baru" && p.driverId == null ->
-            Button({ vm.terima(p.id) }, modifier, enabled = !busy) { Text("Terima pesanan") }
-        p.driverId == me && p.status == "Diproses" ->
-            Button({ vm.ubahStatus(p.id, "Diantar") }, modifier, enabled = !busy) { Text("Sudah ambil, mulai antar") }
-        p.driverId == me && p.status == "Diantar" ->
-            Button({ vm.ubahStatus(p.id, "Selesai") }, modifier, enabled = !busy) { Text("Selesai diantar") }
+    val s by vm.s.collectAsState()
+    var chat by remember(p.kode) { mutableStateOf<String?>(null) }
+    var bukti by remember(p.kode) { mutableStateOf(false) }
+    val berjalan = p.driverId == me && (p.status == "Diproses" || p.status == "Diantar")
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (berjalan) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ chat = "toko" }, Modifier.weight(1f)) { Text(labelChat("Toko", s.belumChat["${p.kode}|toko"] ?: 0), fontSize = 13.sp) }
+                OutlinedButton({ chat = "pelanggan" }, Modifier.weight(1f)) { Text(labelChat("Pelanggan", s.belumChat["${p.kode}|pelanggan"] ?: 0), fontSize = 13.sp) }
+            }
+        }
+        when {
+            p.status == "Baru" && p.driverId == null ->
+                Button({ vm.terima(p.id) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Terima pesanan") }
+            p.driverId == me && p.status == "Diproses" ->
+                Button({ vm.ubahStatus(p.id, "Diantar") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Sudah ambil, mulai antar") }
+            p.driverId == me && p.status == "Diantar" ->
+                Button({ bukti = true }, Modifier.fillMaxWidth(), enabled = !busy) { Text("📷 Foto bukti & selesaikan") }
+        }
+    }
+    chat?.let { ChatOrderDialog(p, it, vm) { chat = null } }
+    if (bukti) BuktiDialog(p, vm) { bukti = false }
+}
+
+/** Chat langsung dengan toko atau pelanggan untuk satu pesanan (diperbarui tiap 3 detik selama dialog terbuka). */
+@Composable
+fun ChatOrderDialog(p: Pesanan, kanal: String, vm: AppVm, onTutup: () -> Unit) {
+    val lawan = if (kanal == "toko") p.merchantNama ?: "Toko" else p.pelangganNama ?: "Pelanggan"
+    var daftar by remember { mutableStateOf<List<ChatOrder>>(emptyList()) }
+    var teks by remember { mutableStateOf("") }
+    var galat by remember { mutableStateOf<String?>(null) }
+    var kirim by remember { mutableStateOf(false) }
+    var segarkan by remember { mutableIntStateOf(0) }
+    val ls = rememberLazyListState()
+
+    LaunchedEffect(p.kode, kanal, segarkan) {
+        while (true) {
+            try {
+                daftar = vm.muatChatOrder(p.kode, kanal)
+                vm.bacaChatOrder(p.kode, kanal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+            delay(3_000)
+        }
+    }
+    LaunchedEffect(daftar.size) { if (daftar.isNotEmpty()) ls.scrollToItem(daftar.lastIndex) }
+
+    Dialog(onDismissRequest = onTutup, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (kanal == "toko") "Chat Toko" else "Chat Pelanggan", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("$lawan · ${p.kode}", color = Color.Gray, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = onTutup) { Text("Tutup") }
+                }
+                LazyColumn(Modifier.weight(1f), state = ls, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (daftar.isEmpty()) item {
+                        Text("Belum ada pesan. Tulis pesan pertama Anda untuk $lawan.", color = Color.Gray, modifier = Modifier.padding(16.dp))
+                    }
+                    items(daftar, key = { it.id }) { m ->
+                        val saya = m.dari == "driver"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (saya) Arrangement.End else Arrangement.Start) {
+                            Surface(
+                                color = if (saya) MaterialTheme.colorScheme.primary else Color(0xFFE5E7EB),
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Text(m.isi, Modifier.padding(10.dp), color = if (saya) Color.White else Color(0xFF111827)) }
+                        }
+                    }
+                }
+                galat?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(teks, { teks = it.take(500) }, Modifier.weight(1f), placeholder = { Text("Tulis pesan…") }, maxLines = 3)
+                    Button(
+                        onClick = {
+                            kirim = true
+                            vm.kirimChatOrder(p.kode, kanal, teks) { hasil ->
+                                kirim = false
+                                galat = hasil
+                                if (hasil == null) { teks = ""; segarkan++ }
+                            }
+                        },
+                        enabled = teks.isNotBlank() && !kirim,
+                    ) { Text(if (kirim) "…" else "Kirim") }
+                }
+            }
+        }
+    }
+}
+
+/** Foto bukti pengiriman: hanya dari kamera (tanpa galeri), wajib sebelum pesanan bisa diselesaikan. */
+@Composable
+fun BuktiDialog(p: Pesanan, vm: AppVm, onTutup: () -> Unit) {
+    val ctx = LocalContext.current
+    var foto by remember { mutableStateOf<ByteArray?>(null) }
+    var galat by remember { mutableStateOf<String?>(null) }
+    var kirim by remember { mutableStateOf(false) }
+    var mulai by remember { mutableStateOf(0L) }
+    val berkas = remember(p.kode) { File(File(ctx.cacheDir, "foto").apply { mkdirs() }, "bukti-${p.kode}.jpg") }
+    val uri = remember(berkas) { FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", berkas) }
+    val kamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        // Berkas dihapus sebelum kamera dibuka, jadi foto lama tidak mungkin terpakai.
+        if (ok && berkas.exists() && berkas.length() > 0 && berkas.lastModified() >= mulai - 2_000) {
+            foto = siapkanFoto(ctx, uri)
+            galat = if (foto == null) "Foto tidak bisa dibaca, ambil ulang." else null
+        } else {
+            galat = "Foto belum diambil. Ambil foto bukti dengan kamera."
+        }
+    }
+    val pratinjau = remember(foto) { foto?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+
+    AlertDialog(
+        onDismissRequest = { if (!kirim) onTutup() },
+        title = { Text("Foto bukti pengiriman") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${p.kode} · ${p.pelangganNama ?: "-"}", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Ambil foto langsung dengan kamera di lokasi (paket diterima pelanggan atau diletakkan di titik antar). " +
+                        "Foto dari galeri tidak bisa dipakai. Pesanan baru selesai setelah foto terkirim.",
+                    color = Color.Gray, fontSize = 13.sp,
+                )
+                if (pratinjau != null) Image(
+                    pratinjau, "Pratinjau foto bukti",
+                    Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit,
+                )
+                OutlinedButton(
+                    onClick = { berkas.delete(); foto = null; mulai = System.currentTimeMillis(); kamera.launch(uri) },
+                    enabled = !kirim, modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (foto == null) "📷 Ambil foto bukti" else "📷 Ambil ulang") }
+                galat?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val f = foto ?: return@Button
+                    kirim = true; galat = null
+                    vm.selesaikanDenganBukti(p, f) { hasil ->
+                        kirim = false
+                        if (hasil == null) onTutup() else galat = hasil
+                    }
+                },
+                enabled = foto != null && !kirim,
+            ) { Text(if (kirim) "Mengirim…" else "Kirim & selesaikan") }
+        },
+        dismissButton = { TextButton(onClick = onTutup, enabled = !kirim) { Text("Batal") } },
+    )
+}
+
+/** Foto bukti pengiriman yang sudah tersimpan (bucket privat, butuh token login). */
+@Composable
+fun BuktiFoto(path: String) {
+    val ctx = LocalContext.current
+    val req = remember(path) {
+        ImageRequest.Builder(ctx).data(Sb.urlBukti(path))
+            .addHeader("apikey", BuildConfig.SUPABASE_KEY)
+            .addHeader("Authorization", "Bearer ${Sb.token}")
+            .build()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("📷 Bukti pengiriman tersimpan", color = Color(0xFF15803D), fontSize = 13.sp)
+        AsyncImage(
+            model = req, contentDescription = "Foto bukti pengiriman",
+            modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE2E8F0)),
+            contentScale = ContentScale.Crop,
+        )
     }
 }
 
@@ -304,6 +478,7 @@ fun OrderCard(p: Pesanan, busy: Boolean, vm: AppVm, onPeta: (Pesanan) -> Unit, m
             Text("B  Antar: ${p.alamatAntar ?: "-"}")
             if (!p.catatan.isNullOrBlank()) Text("Catatan: ${p.catatan}", color = Color.Gray)
             Text("Total ${rp(p.total)} (${p.metodeBayar ?: "-"}) · Pendapatan Anda ${rp(p.ongkir - p.komisi)}")
+            if (p.status == "Selesai" && !p.bukti.isNullOrBlank()) BuktiFoto(p.bukti)
             Spacer(Modifier.height(4.dp))
             OutlinedButton(onClick = { onPeta(p) }, modifier = Modifier.fillMaxWidth()) { Text("🗺 Lihat peta titik ambil dan antar") }
             AksiOrder(p, busy, vm, Modifier.fillMaxWidth())

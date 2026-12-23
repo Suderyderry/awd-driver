@@ -26,6 +26,8 @@ data class UiState(
     val pesanan: List<Pesanan> = emptyList(),
     val chat: List<ChatMsg> = emptyList(),
     val chatDilihat: Long = 0,
+    /** Jumlah pesan belum dibaca per percakapan pesanan: kunci "KODE|toko" atau "KODE|pelanggan". */
+    val belumChat: Map<String, Int> = emptyMap(),
 ) {
     val tampilan: Tampilan get() = konfig.tampilan
 }
@@ -104,7 +106,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val p = Sb.profil()
             val ps = if (d != null) Sb.pesanan() else emptyList()
             val ch = if (d != null) Sb.chat() else emptyList()
-            _s.update { it.copy(driver = d, profil = p, pesanan = ps, chat = ch, sudahMuat = true, error = if (it.sudahMuat) it.error else null) }
+            val bl = if (d != null) runCatching { Sb.chatOrderBelum() }.getOrDefault(emptyList()) else emptyList()
+            val belum = bl.groupingBy { c -> "${c.pesananId}|${c.kanal}" }.eachCount()
+            _s.update { it.copy(driver = d, profil = p, pesanan = ps, chat = ch, belumChat = belum, sudahMuat = true, error = if (it.sudahMuat) it.error else null) }
             if (d?.online == true) {
                 Alert.cek(ctx, ps.filter { it.status == "Baru" && it.driverId == null })
                 if (!OrderService.berjalan) OrderService.mulai(ctx)
@@ -170,6 +174,44 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun terima(id: Long) = aksi { Sb.terima(id); Alert.hentikan(ctx); refresh() }
     fun ubahStatus(id: Long, status: String) = aksi { Sb.ubahStatus(id, status); refresh() }
+
+    // ---------- Chat per pesanan ----------
+    suspend fun muatChatOrder(kode: String, kanal: String): List<ChatOrder> = Sb.chatOrder(kode, kanal)
+
+    suspend fun bacaChatOrder(kode: String, kanal: String) {
+        runCatching { Sb.bacaChatOrder(kode, kanal) }
+        _s.update { it.copy(belumChat = it.belumChat - "$kode|$kanal") }
+    }
+
+    /** hasil(null) = berhasil, selain itu pesan galat. Tidak memakai `aksi` agar galat tampil di dalam dialog chat. */
+    fun kirimChatOrder(kode: String, kanal: String, teks: String, hasil: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                Sb.kirimChatOrder(kode, kanal, teks)
+                hasil(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hasil(e.message ?: "Pesan gagal terkirim")
+            }
+        }
+    }
+
+    // ---------- Penyelesaian pesanan dengan foto bukti (wajib) ----------
+    fun selesaikanDenganBukti(p: Pesanan, foto: ByteArray, hasil: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val path = Sb.unggahBukti(p.kode, foto)
+                Sb.selesaikan(p.id, path)
+                refresh()
+                hasil(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hasil(e.message ?: "Gagal menyelesaikan pesanan")
+            }
+        }
+    }
 
     fun kirimChat(teks: String) = aksi {
         Sb.kirimChat(teks)

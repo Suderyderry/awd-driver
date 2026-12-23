@@ -8,6 +8,7 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +96,61 @@ object Sb {
         val id = uid ?: error("Belum login")
         client.from("chat_driver").insert(ChatBaru(id, "driver", isi.trim()))
     }
+
+    // ---------- Chat per pesanan (driver <-> toko / pelanggan) ----------
+    suspend fun chatOrder(kode: String, kanal: String): List<ChatOrder> = client.from("chat_order").select {
+        filter { eq("pesanan_id", kode); eq("kanal", kanal) }
+        order("id", Order.ASCENDING)
+        limit(200)
+    }.decodeList<ChatOrder>()
+
+    /** Pesan dari toko/pelanggan yang belum dibaca driver (untuk lencana di tombol chat). */
+    suspend fun chatOrderBelum(): List<ChatBelum> =
+        client.from("chat_order").select(Columns.list("pesanan_id", "kanal")) {
+            filter { neq("dari", "driver"); eq("dibaca", false) }
+        }.decodeList<ChatBelum>()
+
+    suspend fun kirimChatOrder(kode: String, kanal: String, isi: String) = rpc("kirim_chat_order") {
+        put("p_pesanan", kode); put("p_kanal", kanal); put("p_isi", isi.trim())
+    }
+
+    suspend fun bacaChatOrder(kode: String, kanal: String) = rpc("baca_chat_order") {
+        put("p_pesanan", kode); put("p_kanal", kanal)
+    }
+
+    // ---------- Bukti pengiriman (foto kamera, wajib saat menyelesaikan pesanan) ----------
+    suspend fun selesaikan(id: Long, foto: String) = rpc("selesaikan_pesanan") {
+        put("p_id", id); put("p_foto", foto)
+    }
+
+    /** Unggah foto bukti ke bucket privat `bukti-antar` (folder = id akun driver); mengembalikan path-nya. */
+    suspend fun unggahBukti(kode: String, bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        val id = uid ?: error("Belum login")
+        val tk = token ?: error("Sesi berakhir, silakan masuk ulang")
+        val path = "$id/${kode.filter { it.isLetterOrDigit() || it == '-' }}-${System.currentTimeMillis()}.jpg"
+        val c = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/bukti-antar/$path")
+            .openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.connectTimeout = 15_000
+            c.readTimeout = 60_000
+            c.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            c.setRequestProperty("Authorization", "Bearer $tk")
+            c.setRequestProperty("Content-Type", "image/jpeg")
+            c.outputStream.use { it.write(bytes) }
+            val kode2 = c.responseCode
+            if (kode2 !in 200..299) {
+                val pesan = c.errorStream?.bufferedReader()?.readText().orEmpty()
+                error("Unggah foto bukti gagal ($kode2) $pesan")
+            }
+        } finally {
+            c.disconnect()
+        }
+        path
+    }
+
+    fun urlBukti(path: String) = "${BuildConfig.SUPABASE_URL}/storage/v1/object/authenticated/bukti-antar/$path"
 
     private suspend fun rpc(fn: String, isi: JsonObjectBuilder.() -> Unit = {}) {
         client.postgrest.rpc(fn, buildJsonObject(isi))
