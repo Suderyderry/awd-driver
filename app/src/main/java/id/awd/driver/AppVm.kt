@@ -106,8 +106,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val p = Sb.profil()
             val ps = if (d != null) Sb.pesanan() else emptyList()
             val ch = if (d != null) Sb.chat() else emptyList()
-            val bl = if (d != null) runCatching { Sb.chatOrderBelum() }.getOrDefault(emptyList()) else emptyList()
-            val belum = bl.groupingBy { c -> "${c.pesananId}|${c.kanal}" }.eachCount()
+            val bl = if (d != null) runCatching { Sb.chatOrderBelum() }.getOrNull() else emptyList()
+            val belum = bl.orEmpty().groupingBy { c -> "${c.pesananId}|${c.kanal}" }.eachCount()
+            if (bl != null) Alert.cekChat(ctx, bl.size) // bunyi + notifikasi bila ada pesan chat baru
             _s.update { it.copy(driver = d, profil = p, pesanan = ps, chat = ch, belumChat = belum, sudahMuat = true, error = if (it.sudahMuat) it.error else null) }
             if (d?.online == true) {
                 Alert.cek(ctx, ps.filter { it.status == "Baru" && it.driverId == null })

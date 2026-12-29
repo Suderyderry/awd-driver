@@ -52,6 +52,7 @@ class OrderService : Service() {
                         val d = Sb.driver()
                         if (d == null || !d.online) { stopSelf(); break }
                         Alert.cek(this@OrderService, Sb.pesanan().filter { it.status == "Baru" && it.driverId == null })
+                        runCatching { Sb.chatOrderBelum().size }.getOrNull()?.let { Alert.cekChat(this@OrderService, it) }
                         if (tick % 3 == 0) Lokasi.kirim(this@OrderService, this)
                     } catch (_: Exception) { /* jaringan putus: coba lagi */ }
                     tick++

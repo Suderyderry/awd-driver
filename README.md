@@ -99,6 +99,12 @@ kemudian fungsi database `selesaikan_pesanan` memeriksa bahwa foto benar-benar a
 `ubah_status_pesanan` tidak lagi bisa mengubah status ke Selesai, jadi aplikasi versi lama tidak bisa melewati aturan ini.
 Path foto tersimpan di `pesanan.data.bukti` dan ditampilkan di kartu order yang sudah selesai. Izin CAMERA tidak diperlukan karena memakai aplikasi kamera bawaan HP.
 
+
+### v1.2 - Nada pesan chat
+Saat ada pesan chat baru dari toko atau pelanggan, HP berbunyi (nada notifikasi bawaan, channel "Pesan chat") dan muncul notifikasi.
+Pengecekan berjalan saat aplikasi terbuka dan, selama driver online, juga di latar belakang lewat OrderService (tiap 8 detik).
+Jalankan juga `supabase/4_chat_semua_dan_bukti.sql` (fungsi chat dan akses foto bukti untuk aplikasi Toko, Pelanggan, dan panel admin).
+
 ### Memasang pembaruan
 1. Supabase > SQL Editor: jalankan `supabase/3_chat_order_dan_bukti.sql` (setelah `2_pasang_database.sql`).
 2. Unggah proyek ke GitHub, Actions > Build APK, unduh artifact `awd-driver-debug`.

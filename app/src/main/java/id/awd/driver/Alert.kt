@@ -44,7 +44,10 @@ object Lokasi {
 object Alert {
     const val CH_ORDER = "order_masuk_v2" // v2: channel baru agar nada dering kustom berlaku di HP yang sudah terpasang
     const val CH_LAYANAN = "layanan_online"
+    const val CH_CHAT = "pesan_chat"
     private const val NID_ORDER = 2001
+    private const val NID_CHAT = 2002
+    private var chatTerakhir = -1
     private val dikenal = HashSet<Long>()
 
     /** Nada dering order: res/raw/ringtone.mp3 */
@@ -69,6 +72,13 @@ object Alert {
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_LAYANAN, "Status online", NotificationManager.IMPORTANCE_LOW),
+        )
+        // Pesan chat dari toko/pelanggan: nada notifikasi bawaan HP (lebih singkat dari dering order).
+        nm.createNotificationChannel(
+            NotificationChannel(CH_CHAT, "Pesan chat", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Pesan dari toko dan pelanggan"
+                enableVibration(true)
+            },
         )
     }
 
@@ -113,6 +123,43 @@ object Alert {
 
     fun hentikan(ctx: Context) = NotificationManagerCompat.from(ctx.applicationContext).cancel(NID_ORDER)
 
+    /**
+     * Dipanggil dengan jumlah pesan chat yang belum dibaca. Bunyi hanya saat jumlahnya NAIK
+     * (pemanggilan pertama hanya mencatat). Dipakai aplikasi (terlihat) dan OrderService (latar belakang).
+     */
     @Synchronized
-    fun reset(ctx: Context) { dikenal.clear(); hentikan(ctx) }
+    fun cekChat(ctx: Context, belum: Int) {
+        if (belum < 0) return
+        val app = ctx.applicationContext
+        val naik = chatTerakhir >= 0 && belum > chatTerakhir
+        chatTerakhir = belum
+        if (belum == 0) { NotificationManagerCompat.from(app).cancel(NID_CHAT); return }
+        if (naik) bunyiChat(app, belum)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun bunyiChat(ctx: Context, belum: Int) {
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled() || !Izin.notif(ctx)) {
+            runCatching { RingtoneManager.getRingtone(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))?.play() }
+            return
+        }
+        val n = NotificationCompat.Builder(ctx, CH_CHAT)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("Pesan baru")
+            .setContentText(if (belum > 1) "$belum pesan belum dibaca dari toko/pelanggan" else "1 pesan belum dibaca dari toko/pelanggan")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE) // Android 7 ke bawah
+            .setAutoCancel(true)
+            .setContentIntent(bukaApp(ctx))
+            .build()
+        nm.notify(NID_CHAT, n)
+    }
+
+    @Synchronized
+    fun reset(ctx: Context) {
+        dikenal.clear(); hentikan(ctx)
+        chatTerakhir = -1
+        NotificationManagerCompat.from(ctx.applicationContext).cancel(NID_CHAT)
+    }
 }
